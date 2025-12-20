@@ -19,7 +19,9 @@ import java.text.SimpleDateFormat
 import java.util.*
 
 class MainActivity : AppCompatActivity() {
-
+    private lateinit var incomeRadio: RadioButton
+    private lateinit var expenseRadio: RadioButton
+    private lateinit var categorySpinner: Spinner
     private lateinit var transactionListView: ListView
     private lateinit var balanceTextView: TextView
     private lateinit var incomeTextView: TextView
@@ -29,6 +31,7 @@ class MainActivity : AppCompatActivity() {
 
     private lateinit var repository: FinanceRepository
     private val transactions = mutableListOf<String>()
+    private val categories = arrayOf("餐饮", "交通", "购物", "娱乐", "学习", "医疗", "其他")
 
     companion object {
         private const val OCR_REQUEST_CODE = 100
@@ -61,42 +64,50 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun parseAndFillOCRResult(ocrResult: String) {
-        // 使用正则表达式提取金额和商家信息
-        val amountRegex = """¥(\d+\.?\d*)""".toRegex()
-        val amountMatch = amountRegex.find(ocrResult)
+        // 解析OCR结果格式：如 "麦当劳 ¥38.00"
+        val parts = ocrResult.split(" ")
+        var merchant = "未知商家"
+        var amount = "0.00"
+        var description = ""
 
-        val merchantRegex = """([\u4e00-\u9fa5]+)\s*¥""".toRegex()
-        val merchantMatch = merchantRegex.find(ocrResult)
-
-        val descriptionRegex = """(.+?)\s*¥""".toRegex()
-        val descriptionMatch = descriptionRegex.find(ocrResult)
-
-        val amount = amountMatch?.groupValues?.getOrNull(1) ?: "0.00"
-        val merchant = merchantMatch?.groupValues?.getOrNull(1) ?: "未知商家"
-        val description = descriptionMatch?.groupValues?.getOrNull(1) ?: ocrResult
+        if (parts.size >= 2) {
+            merchant = parts[0]
+            amount = parts[1].replace("¥", "").replace("￥", "")
+            description = "OCR识别: $ocrResult"
+        }
 
         // 弹出对话框确认OCR结果
         AlertDialog.Builder(this)
             .setTitle("OCR识别结果")
-            .setMessage("识别到交易信息：\n\n商家：$merchant\n金额：¥$amount\n描述：$description\n\n是否自动填写到记账？")
+            .setMessage("识别到交易信息：\n\n商家：$merchant\n金额：¥$amount\n\n是否自动填写到记账？")
             .setPositiveButton("自动填写") { _, _ ->
                 // 自动填充到输入框
                 amountInput.setText(amount)
-                descInput.setText(description)
+                descInput.setText("OCR识别: $merchant")
 
-                // 尝试自动选择分类
+                // 自动选择分类
                 val category = when {
-                    description.contains("麦当劳") || description.contains("肯德基") ||
-                            description.contains("餐厅") || description.contains("饭店") -> "餐饮"
-                    description.contains("超市") || description.contains("商店") ||
-                            description.contains("购物") -> "购物"
-                    description.contains("加油") || description.contains("公交") ||
-                            description.contains("地铁") -> "交通"
+                    merchant.contains("麦当劳") || merchant.contains("肯德基") ||
+                            merchant.contains("餐厅") || merchant.contains("饭店") ||
+                            merchant.contains("咖啡") || merchant.contains("奶茶") -> "餐饮"
+                    merchant.contains("超市") || merchant.contains("商店") ||
+                            merchant.contains("购物") || merchant.contains("商场") -> "购物"
+                    merchant.contains("加油") || merchant.contains("公交") ||
+                            merchant.contains("地铁") || merchant.contains("打车") -> "交通"
                     else -> "其他"
                 }
 
-                // 提示用户选择分类
-                Toast.makeText(this, "请选择分类: $category", Toast.LENGTH_LONG).show()
+                // 设置分类 - 现在可以访问成员变量了
+                val categories = arrayOf("餐饮", "交通", "购物", "娱乐", "学习", "医疗", "其他")
+                val categoryIndex = categories.indexOf(category)
+                if (categoryIndex >= 0) {
+                    categorySpinner.setSelection(categoryIndex)
+                }
+
+                // 自动设置为支出
+                expenseRadio.isChecked = true
+
+                Toast.makeText(this, "已自动填写交易信息", Toast.LENGTH_LONG).show()
             }
             .setNegativeButton("手动填写", null)
             .show()
@@ -241,8 +252,7 @@ class MainActivity : AppCompatActivity() {
             ).apply { weight = 0.3f }
         }
 
-        val categories = arrayOf("餐饮", "交通", "购物", "娱乐", "学习", "医疗", "其他")
-        val categorySpinner = Spinner(this).apply {
+        categorySpinner = Spinner(this).apply {  // 修改这行，移除 val
             adapter = ArrayAdapter(
                 this@MainActivity,
                 android.R.layout.simple_spinner_item,
@@ -295,12 +305,12 @@ class MainActivity : AppCompatActivity() {
             ).apply { bottomMargin = dpToPx(16) }
         }
 
-        val incomeRadio = RadioButton(this).apply {
+        incomeRadio = RadioButton(this).apply {  // 使用成员变量
             text = "收入"
             id = android.view.View.generateViewId()
         }
 
-        val expenseRadio = RadioButton(this).apply {
+        expenseRadio = RadioButton(this).apply {  // 使用成员变量
             text = "支出"
             id = android.view.View.generateViewId()
             isChecked = true
@@ -315,26 +325,14 @@ class MainActivity : AppCompatActivity() {
             setBackgroundColor(android.graphics.Color.parseColor("#6200EE"))
             setTextColor(android.graphics.Color.WHITE)
             setOnClickListener {
-                addTransaction(
-                    amountInput = amountInput,
-                    categorySpinner = categorySpinner,
-                    descInput = descInput,
-                    incomeRadio = incomeRadio,
-                    expenseRadio = expenseRadio
-                )
+                addTransaction()
             }
         }
 
         // 设置键盘完成按钮事件
         descInput.setOnEditorActionListener { _, actionId, _ ->
             if (actionId == EditorInfo.IME_ACTION_DONE) {
-                addTransaction(
-                    amountInput = amountInput,
-                    categorySpinner = categorySpinner,
-                    descInput = descInput,
-                    incomeRadio = incomeRadio,
-                    expenseRadio = expenseRadio
-                )
+                addTransaction()
                 true
             } else {
                 false
@@ -535,13 +533,8 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    private fun addTransaction(
-        amountInput: EditText,
-        categorySpinner: Spinner,
-        descInput: EditText,
-        incomeRadio: RadioButton,
-        expenseRadio: RadioButton
-    ) {
+    private fun addTransaction()
+    {
         val amountStr = amountInput.text.toString()
         val category = categorySpinner.selectedItem.toString()
         val description = descInput.text.toString()
