@@ -9,6 +9,10 @@ class FinanceRepository(private val transactionDao: TransactionDao) {
         return transactionDao.insert(transaction)
     }
 
+    suspend fun deleteTransaction(transaction: Transaction) {
+        transactionDao.delete(transaction)
+    }
+
     fun getAllTransactions(): Flow<List<Transaction>> {
         return transactionDao.getAllTransactions()
     }

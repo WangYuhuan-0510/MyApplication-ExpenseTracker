@@ -1,6 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
-<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools">
 
+    <uses-permission android:name="android.permission.READ_MEDIA_IMAGES" />
     <uses-permission android:name="android.permission.CAMERA" />
     <uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE" />
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
@@ -13,8 +15,10 @@
         android:icon="@android:drawable/ic_menu_save"
         android:label="财务管家"
         android:supportsRtl="true"
-        android:theme="@style/Theme.AppCompat.Light.DarkActionBar">
+        android:theme="@style/Theme.AppCompat.Light.DarkActionBar"
+        tools:ignore="GoogleAppIndexingWarning">
 
+        <!-- 主Activity -->
         <activity
             android:name=".MainActivity"
             android:exported="true">
@@ -24,10 +28,24 @@
             </intent-filter>
         </activity>
 
-        <activity android:name=".ChartActivity" />
-        <activity android:name=".BudgetActivity" />
-        <activity android:name=".OCRActivity" />
-        <activity android:name=".ExchangeRateActivity" />
+        <!-- OCR Activity (只保留这一个，删除了重复的) -->
+        <activity
+            android:name=".OCRActivity"
+            android:exported="false"
+            android:theme="@style/Theme.AppCompat.Light.DarkActionBar" />
+
+        <!-- 其他Activity -->
+        <activity
+            android:name=".ChartActivity"
+            android:exported="false" />
+
+        <activity
+            android:name=".BudgetActivity"
+            android:exported="false" />
+
+        <activity
+            android:name=".ExchangeRateActivity"
+            android:exported="false" />
 
     </application>
 

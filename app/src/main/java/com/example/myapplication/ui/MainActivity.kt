@@ -1,8 +1,12 @@
 package com.example.myapplication
 
+import android.app.Activity
+import kotlinx.coroutines.flow.collect
+import android.content.Intent
 import android.os.Bundle
 import android.view.inputmethod.EditorInfo
 import android.widget.*
+import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
 import androidx.lifecycle.lifecycleScope
 import com.example.myapplication.data.AppDatabase
@@ -26,6 +30,10 @@ class MainActivity : AppCompatActivity() {
     private lateinit var repository: FinanceRepository
     private val transactions = mutableListOf<String>()
 
+    companion object {
+        private const val OCR_REQUEST_CODE = 100
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
 
@@ -36,10 +44,62 @@ class MainActivity : AppCompatActivity() {
         // 使用代码创建UI，避免XML问题
         createUI()
 
-        // 添加示例数据
-       // addSampleData()
+        // 加载现有交易
+        loadTransactions()
+    }
 
-        Toast.makeText(this, "财务管家已启动", Toast.LENGTH_SHORT).show()
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        super.onActivityResult(requestCode, resultCode, data)
+
+        if (requestCode == OCR_REQUEST_CODE && resultCode == Activity.RESULT_OK) {
+            val ocrResult = data?.getStringExtra("ocr_result")
+            if (!ocrResult.isNullOrEmpty()) {
+                // 解析OCR结果并自动填充
+                parseAndFillOCRResult(ocrResult)
+            }
+        }
+    }
+
+    private fun parseAndFillOCRResult(ocrResult: String) {
+        // 使用正则表达式提取金额和商家信息
+        val amountRegex = """¥(\d+\.?\d*)""".toRegex()
+        val amountMatch = amountRegex.find(ocrResult)
+
+        val merchantRegex = """([\u4e00-\u9fa5]+)\s*¥""".toRegex()
+        val merchantMatch = merchantRegex.find(ocrResult)
+
+        val descriptionRegex = """(.+?)\s*¥""".toRegex()
+        val descriptionMatch = descriptionRegex.find(ocrResult)
+
+        val amount = amountMatch?.groupValues?.getOrNull(1) ?: "0.00"
+        val merchant = merchantMatch?.groupValues?.getOrNull(1) ?: "未知商家"
+        val description = descriptionMatch?.groupValues?.getOrNull(1) ?: ocrResult
+
+        // 弹出对话框确认OCR结果
+        AlertDialog.Builder(this)
+            .setTitle("OCR识别结果")
+            .setMessage("识别到交易信息：\n\n商家：$merchant\n金额：¥$amount\n描述：$description\n\n是否自动填写到记账？")
+            .setPositiveButton("自动填写") { _, _ ->
+                // 自动填充到输入框
+                amountInput.setText(amount)
+                descInput.setText(description)
+
+                // 尝试自动选择分类
+                val category = when {
+                    description.contains("麦当劳") || description.contains("肯德基") ||
+                            description.contains("餐厅") || description.contains("饭店") -> "餐饮"
+                    description.contains("超市") || description.contains("商店") ||
+                            description.contains("购物") -> "购物"
+                    description.contains("加油") || description.contains("公交") ||
+                            description.contains("地铁") -> "交通"
+                    else -> "其他"
+                }
+
+                // 提示用户选择分类
+                Toast.makeText(this, "请选择分类: $category", Toast.LENGTH_LONG).show()
+            }
+            .setNegativeButton("手动填写", null)
+            .show()
     }
 
     private fun createUI() {
@@ -59,23 +119,7 @@ class MainActivity : AppCompatActivity() {
                 exportData()
             }
         }
-//        val chartButton = Button(this).apply {
-//            text = "图表分析"
-//            setBackgroundColor(android.graphics.Color.parseColor("#4CAF50"))
-//            setTextColor(android.graphics.Color.WHITE)
-//            layoutParams = LinearLayout.LayoutParams(
-//                0,
-//                LinearLayout.LayoutParams.WRAP_CONTENT
-//            ).apply {
-//                weight = 1f
-//                marginEnd = dpToPx(8)
-//            }
-//            setOnClickListener {
-//                // 跳转到图表Activity
-//                val intent = android.content.Intent(this@MainActivity, ChartActivity::class.java)
-//                startActivity(intent)
-//            }
-//        }
+
         // 主布局 - 垂直线性布局
         val mainLayout = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
@@ -324,6 +368,12 @@ class MainActivity : AppCompatActivity() {
                 0
             ).apply { weight = 1f }
             setBackgroundColor(android.graphics.Color.parseColor("#F5F5F5"))
+
+            // 添加长按删除功能
+            setOnItemLongClickListener { _, _, position, _ ->
+                showDeleteDialog(position)
+                true
+            }
         }
 
         // 添加菜单按钮
@@ -363,19 +413,9 @@ class MainActivity : AppCompatActivity() {
             setOnClickListener {
                 // 跳转到OCR Activity
                 val intent = android.content.Intent(this@MainActivity, OCRActivity::class.java)
-                startActivityForResult(intent, 100)
+                startActivityForResult(intent, OCR_REQUEST_CODE)
             }
         }
-
-//        override fun onActivityResult(requestCode: Int, resultCode: Int, data: android.content.Intent?) {
-//            super.onActivityResult(requestCode, resultCode, data)
-//            if (requestCode == 100 && resultCode == RESULT_OK) {
-//                val ocrResult = data?.getStringExtra("ocr_result")
-//                if (!ocrResult.isNullOrEmpty()) {
-//                    Toast.makeText(this, "OCR结果: $ocrResult", Toast.LENGTH_SHORT).show()
-//                    // 这里可以解析OCR结果并自动填写到输入框
-//                }
-//            }
 
         val budgetButton = Button(this).apply {
             text = "预算设置"
@@ -394,6 +434,7 @@ class MainActivity : AppCompatActivity() {
                 startActivity(intent)
             }
         }
+
         val exchangeButton = Button(this).apply {
             text = "汇率换算"
             setBackgroundColor(android.graphics.Color.parseColor("#9C27B0"))
@@ -433,6 +474,28 @@ class MainActivity : AppCompatActivity() {
         setContentView(scrollView)
     }
 
+    // 添加删除对话框
+    private fun showDeleteDialog(position: Int) {
+        lifecycleScope.launch {
+            withContext(Dispatchers.IO) {
+                // 获取所有交易
+                repository.getAllTransactions().collect { transactionList ->
+                    if (position < transactionList.size) {
+                        val transactionToDelete = transactionList[position]
+                        // 直接在这里删除，避免嵌套collect
+                        repository.deleteTransaction(transactionToDelete)
+
+                        // 刷新列表
+                        withContext(Dispatchers.Main) {
+                            loadTransactions()
+                            Toast.makeText(this@MainActivity, "交易已删除", Toast.LENGTH_SHORT).show()
+                        }
+                    }
+                }
+            }
+        }
+    }
+
     // 添加导出函数
     private fun exportData() {
         lifecycleScope.launch {
@@ -461,7 +524,11 @@ class MainActivity : AppCompatActivity() {
                     }
 
                     withContext(Dispatchers.Main) {
-                        Toast.makeText(this@MainActivity, "数据已导出到: ${exportFile.absolutePath}", Toast.LENGTH_LONG).show()
+                        AlertDialog.Builder(this@MainActivity)
+                            .setTitle("导出成功")
+                            .setMessage("数据已导出到:\n${exportFile.absolutePath}")
+                            .setPositiveButton("确定", null)
+                            .show()
                     }
                 }
             }
@@ -538,7 +605,7 @@ class MainActivity : AppCompatActivity() {
         transactions.clear()
         val dateFormat = SimpleDateFormat("MM-dd HH:mm", Locale.getDefault())
 
-        transactionsList.forEach { transaction ->
+        transactionsList.sortedByDescending { it.date }.forEach { transaction ->
             val amountFormatted = String.format("¥%.2f", transaction.amount)
             val transactionText = "${dateFormat.format(transaction.date)} ${transaction.type} [${transaction.category}] - ${transaction.description}: $amountFormatted"
             transactions.add(transactionText)
