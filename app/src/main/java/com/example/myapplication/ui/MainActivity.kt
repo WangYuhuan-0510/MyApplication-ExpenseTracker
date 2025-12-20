@@ -98,7 +98,6 @@ class MainActivity : AppCompatActivity() {
                 }
 
                 // 设置分类 - 现在可以访问成员变量了
-                val categories = arrayOf("餐饮", "交通", "购物", "娱乐", "学习", "医疗", "其他")
                 val categoryIndex = categories.indexOf(category)
                 if (categoryIndex >= 0) {
                     categorySpinner.setSelection(categoryIndex)
@@ -359,7 +358,7 @@ class MainActivity : AppCompatActivity() {
             adapter = ArrayAdapter(
                 this@MainActivity,
                 android.R.layout.simple_list_item_1,
-                transactions
+                categories
             )
             layoutParams = LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT,
