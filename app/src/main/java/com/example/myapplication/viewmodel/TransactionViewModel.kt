@@ -2,22 +2,23 @@
 package com.example.myapplication.viewmodel
 
 import android.app.Application
-import androidx.lifecycle.*
-import com.example.myapplication.data.AppDatabase
-import com.example.myapplication.data.TransactionDao
+import androidx.lifecycle.AndroidViewModel
+import androidx.lifecycle.MutableLiveData
+import androidx.lifecycle.viewModelScope
 import com.example.myapplication.data.TransactionRepository
 import com.example.myapplication.data.model.Transaction
 import kotlinx.coroutines.launch
 import java.util.*
 
-class TransactionViewModel(application: Application) : AndroidViewModel(application) {
-
+class TransactionViewModel(
+    application: Application,
     private val repository: TransactionRepository
+) : AndroidViewModel(application) {
 
     // 公开的数据
-    val transactions: LiveData<List<Transaction>>
+    val transactions = MutableLiveData<List<Transaction>>()
     val filteredTransactions = MutableLiveData<List<Transaction>>()
-    val categorySummary = MutableLiveData<List<TransactionDao.CategorySummary>>()
+    val categorySummary = MutableLiveData<List<com.example.myapplication.data.TransactionDao.CategorySummary>>()
     val totalIncome = MutableLiveData<Double>()
     val totalExpense = MutableLiveData<Double>()
     val netBalance = MutableLiveData<Double>()
@@ -25,86 +26,91 @@ class TransactionViewModel(application: Application) : AndroidViewModel(applicat
     private var currentTimeRange = "week"
 
     init {
-        val database = AppDatabase.getDatabase(application)
-        val dao = database.transactionDao()
-        repository = TransactionRepository(dao)
-
-        // 将 Flow 转换为 LiveData
-        transactions = repository.getAllTransactions().asLiveData()
+        loadAllTransactions()
     }
 
-    // 加载指定时间范围的数据
+    private fun loadAllTransactions() {
+        viewModelScope.launch {
+            try {
+                // 获取所有交易
+                repository.getAllTransactions().collect { transactionList ->
+                    transactions.value = transactionList
+                    // 加载默认时间范围（最近一周）
+                    loadTransactionsByTimeRange("week")
+                }
+            } catch (e: Exception) {
+                e.printStackTrace()
+                transactions.value = emptyList()
+                filteredTransactions.value = emptyList()
+            }
+        }
+    }
+
     fun loadTransactionsByTimeRange(timeRange: String) {
         currentTimeRange = timeRange
         viewModelScope.launch {
-            val all = transactions.value ?: emptyList()
-            val filtered = filterTransactionsByTimeRange(all, timeRange)
-            filteredTransactions.postValue(filtered)
+            try {
+                val (startDate, endDate) = repository.getDateRange(timeRange)
 
-            // 同时加载汇总数据
-            loadSummaryData(timeRange)
+                // 获取过滤后的交易
+                val filtered = repository.getTransactionsByDateRange(startDate, endDate)
+                filteredTransactions.value = filtered
+
+                // 计算汇总数据
+                calculateSummary(filtered, startDate, endDate)
+            } catch (e: Exception) {
+                e.printStackTrace()
+                filteredTransactions.value = emptyList()
+            }
         }
     }
 
-    private fun filterTransactionsByTimeRange(
+    private suspend fun calculateSummary(
         transactions: List<Transaction>,
-        timeRange: String
-    ): List<Transaction> {
-        val (startDate, endDate) = repository.getDateRange(timeRange)
-        return transactions.filter { transaction ->
-            transaction.date.time in startDate.time..endDate.time
-        }
-    }
+        startDate: Date,
+        endDate: Date
+    ) {
+        // 直接计算收入和支出
+        val income = transactions.filter { it.type == "收入" }.sumOf { it.amount }
+        val expense = transactions.filter { it.type == "支出" }.sumOf { it.amount }
 
-    // 加载汇总数据
-    private suspend fun loadSummaryData(timeRange: String) {
-        val (startDate, endDate) = repository.getDateRange(timeRange)
+        totalIncome.value = income
+        totalExpense.value = expense
+        netBalance.value = income - expense
 
         // 获取分类汇总
-        repository.getCategorySummary(startDate, endDate).collect { summary ->
-            categorySummary.postValue(summary)
-        }
-
-        // 获取总收入
-        repository.getTotalIncome(startDate, endDate).collect { income ->
-            totalIncome.postValue(income)
-        }
-
-        // 获取总支出
-        repository.getTotalExpense(startDate, endDate).collect { expense ->
-            totalExpense.postValue(expense)
-
-            // 计算净余额
-            val incomeValue = totalIncome.value ?: 0.0
-            netBalance.postValue(incomeValue - expense)
-        }
+        val summary = repository.getCategorySummary(startDate, endDate)
+        categorySummary.value = summary
     }
 
     // 添加交易
-    fun insert(transaction: Transaction) = viewModelScope.launch {
-        val result = repository.insertTransaction(transaction)
-        if (result > 0) {
-            // 重新加载当前时间范围的数据
-            loadTransactionsByTimeRange(currentTimeRange)
+    fun insert(transaction: Transaction) {
+        viewModelScope.launch {
+            val result = repository.insertTransaction(transaction)
+            if (result > 0) {
+                // 重新加载数据
+                loadAllTransactions()
+            }
         }
     }
 
     // 更新交易
-    fun update(transaction: Transaction) = viewModelScope.launch {
-        val result = repository.updateTransaction(transaction)
-        if (result > 0) {
-            loadTransactionsByTimeRange(currentTimeRange)
+    fun update(transaction: Transaction) {
+        viewModelScope.launch {
+            val result = repository.updateTransaction(transaction)
+            if (result > 0) {
+                loadAllTransactions()
+            }
         }
     }
 
     // 删除交易
-    fun delete(transaction: Transaction) = viewModelScope.launch {
-        val result = repository.deleteTransaction(transaction)
-        if (result > 0) {
-            loadTransactionsByTimeRange(currentTimeRange)
+    fun delete(transaction: Transaction) {
+        viewModelScope.launch {
+            val result = repository.deleteTransaction(transaction)
+            if (result > 0) {
+                loadAllTransactions()
+            }
         }
     }
-
-    // 获取当前时间范围的汇总数据
-    fun getCurrentTimeRange(): String = currentTimeRange
 }

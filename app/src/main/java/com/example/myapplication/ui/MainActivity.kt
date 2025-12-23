@@ -414,12 +414,12 @@ class MainActivity : AppCompatActivity() {
             }
             setOnClickListener {
                 try {
-                    // 启动你已创建的ChartActivity
+                    // 启动ChartActivity
                     val intent = Intent(this@MainActivity, com.example.myapplication.ui.ChartActivity::class.java)
                     startActivity(intent)
                 } catch (e: Exception) {
                     e.printStackTrace()
-                    Toast.makeText(this@MainActivity, "图表功能启动失败: ${e.message}", Toast.LENGTH_SHORT).show()
+                    Toast.makeText(this@MainActivity, "启动图表失败: ${e.message}", Toast.LENGTH_SHORT).show()
                 }
             }
         }

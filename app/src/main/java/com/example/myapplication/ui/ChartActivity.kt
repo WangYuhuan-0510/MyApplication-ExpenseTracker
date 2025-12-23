@@ -6,7 +6,10 @@ import android.os.Bundle
 import android.widget.*
 import androidx.appcompat.app.AppCompatActivity
 import androidx.lifecycle.ViewModelProvider
+import androidx.lifecycle.lifecycleScope
 import com.example.myapplication.R
+import com.example.myapplication.data.AppDatabase
+import com.example.myapplication.data.TransactionRepository
 import com.example.myapplication.data.model.Transaction
 import com.example.myapplication.viewmodel.TransactionViewModel
 import com.github.mikephil.charting.charts.PieChart
@@ -15,6 +18,8 @@ import com.github.mikephil.charting.components.XAxis
 import com.github.mikephil.charting.data.*
 import com.github.mikephil.charting.formatter.ValueFormatter
 import com.github.mikephil.charting.utils.ColorTemplate
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
 import java.text.SimpleDateFormat
 import java.util.*
 
@@ -54,31 +59,49 @@ class ChartActivity : AppCompatActivity() {
         tvTotalExpense = findViewById(R.id.tvTotalExpense)
         tvNetBalance = findViewById(R.id.tvNetBalance)
 
-        btnRefresh.setOnClickListener { loadChartData() }
+        btnRefresh.setOnClickListener {
+            loadChartData()
+        }
     }
 
     private fun setupViewModel() {
-        transactionViewModel = ViewModelProvider(this).get(TransactionViewModel::class.java)
+        // 手动创建ViewModel
+        val database = AppDatabase.getDatabase(applicationContext)
+        val repository = TransactionRepository(database.transactionDao())
+        transactionViewModel = TransactionViewModel(application, repository)
 
-        // 观察交易数据变化 - 使用正确的属性名
-        transactionViewModel.transactions.observe(this) { transactions ->
-            updateSummaryData(transactions)
-            updateCharts(transactions)
+        // 监听数据变化
+        transactionViewModel.filteredTransactions.observe(this) { transactions ->
+            if (transactions != null && transactions.isNotEmpty()) {
+                updateSummaryData(transactions)
+                updateLineChart(transactions)
+            } else {
+                showEmptyState()
+            }
         }
 
-        // 观察汇总数据
         transactionViewModel.categorySummary.observe(this) { summary ->
-            updatePieChartData(summary)
+            if (summary != null && summary.isNotEmpty()) {
+                updatePieChartData(summary)
+            } else {
+                pieChart.clear()
+                pieChart.centerText = "暂无支出数据"
+                pieChart.invalidate()
+            }
         }
 
         transactionViewModel.totalIncome.observe(this) { income ->
-            tvTotalIncome.text = String.format("¥%.2f", income)
-            updateNetBalance()
+            income?.let {
+                tvTotalIncome.text = String.format("¥%.2f", it)
+                updateNetBalance()
+            }
         }
 
         transactionViewModel.totalExpense.observe(this) { expense ->
-            tvTotalExpense.text = String.format("¥%.2f", expense)
-            updateNetBalance()
+            expense?.let {
+                tvTotalExpense.text = String.format("¥%.2f", it)
+                updateNetBalance()
+            }
         }
     }
 
@@ -86,6 +109,20 @@ class ChartActivity : AppCompatActivity() {
         val income = transactionViewModel.totalIncome.value ?: 0.0
         val expense = transactionViewModel.totalExpense.value ?: 0.0
         tvNetBalance.text = String.format("¥%.2f", income - expense)
+    }
+
+    private fun showEmptyState() {
+        tvTotalIncome.text = "¥0.00"
+        tvTotalExpense.text = "¥0.00"
+        tvNetBalance.text = "¥0.00"
+
+        pieChart.clear()
+        pieChart.centerText = "暂无数据"
+        pieChart.invalidate()
+
+        lineChart.clear()
+        lineChart.description.text = "暂无数据"
+        lineChart.invalidate()
     }
 
     private fun setupSpinners() {
@@ -132,7 +169,7 @@ class ChartActivity : AppCompatActivity() {
                     2 -> "both"
                     else -> "expense"
                 }
-                loadChartData()
+                updateChartDisplay()
             }
 
             override fun onNothingSelected(parent: AdapterView<*>?) {}
@@ -140,18 +177,18 @@ class ChartActivity : AppCompatActivity() {
     }
 
     private fun setupCharts() {
-        // 饼图基本设置 - 使用正确的方法
+        // 饼图基本设置
         pieChart.description.isEnabled = false
         pieChart.setDrawEntryLabels(true)
         pieChart.setEntryLabelColor(Color.BLACK)
         pieChart.setEntryLabelTextSize(12f)
         pieChart.setUsePercentValues(true)
         pieChart.centerText = "支出分布"
-        pieChart.setCenterTextSize(16f) // 注意方法名
+        pieChart.setCenterTextSize(16f)
         pieChart.transparentCircleRadius = 45f
         pieChart.holeRadius = 30f
 
-        // 折线图基本设置 - 使用正确的方法
+        // 折线图基本设置
         lineChart.description.isEnabled = true
         lineChart.description.text = "收支趋势图"
         lineChart.description.textSize = 12f
@@ -160,24 +197,40 @@ class ChartActivity : AppCompatActivity() {
         lineChart.setDragEnabled(true)
         lineChart.setScaleEnabled(true)
         lineChart.setPinchZoom(true)
+
+        // 设置X轴
+        val xAxis = lineChart.xAxis
+        xAxis.position = XAxis.XAxisPosition.BOTTOM
+        xAxis.granularity = 1f
     }
 
     private fun loadChartData() {
         transactionViewModel.loadTransactionsByTimeRange(currentTimeRange)
     }
 
-    private fun updateSummaryData(transactions: List<Transaction>) {
-        // 这里可以更新其他汇总数据
+    private fun updateChartDisplay() {
+        val transactions = transactionViewModel.filteredTransactions.value
+        transactions?.let {
+            updateLineChart(it)
+        }
     }
 
-    private fun updateCharts(transactions: List<Transaction>) {
-        updateLineChart(transactions)
+    private fun updateSummaryData(transactions: List<Transaction>) {
+        if (transactions.isEmpty()) return
+
+        val totalIncome = transactions.filter { it.type == "收入" }.sumOf { it.amount }
+        val totalExpense = transactions.filter { it.type == "支出" }.sumOf { it.amount }
+
+        tvTotalIncome.text = String.format("¥%.2f", totalIncome)
+        tvTotalExpense.text = String.format("¥%.2f", totalExpense)
+        tvNetBalance.text = String.format("¥%.2f", totalIncome - totalExpense)
     }
 
     private fun updatePieChartData(summary: List<com.example.myapplication.data.TransactionDao.CategorySummary>?) {
         if (summary == null || summary.isEmpty()) {
             pieChart.clear()
-            pieChart.centerText = "暂无数据"
+            pieChart.centerText = "暂无支出数据"
+            pieChart.invalidate()
             return
         }
 
@@ -198,12 +251,17 @@ class ChartActivity : AppCompatActivity() {
 
         val pieData = PieData(dataSet)
         pieChart.data = pieData
-
-        pieChart.animateY(1000)
         pieChart.invalidate()
     }
 
     private fun updateLineChart(transactions: List<Transaction>) {
+        if (transactions.isEmpty()) {
+            lineChart.clear()
+            lineChart.description.text = "暂无数据"
+            lineChart.invalidate()
+            return
+        }
+
         // 按日期分组数据
         val dateMap = TreeMap<String, DoubleArray>()
         val sdf = SimpleDateFormat("MM-dd", Locale.getDefault())
@@ -236,30 +294,27 @@ class ChartActivity : AppCompatActivity() {
             }
         }
 
-        var incomeDataSet: LineDataSet? = null
-        var expenseDataSet: LineDataSet? = null
+        val lineData = LineData()
 
         if (incomeEntries.isNotEmpty() && (currentChartType == "income" || currentChartType == "both")) {
-            incomeDataSet = LineDataSet(incomeEntries, "收入")
+            val incomeDataSet = LineDataSet(incomeEntries, "收入")
             incomeDataSet.color = Color.GREEN
             incomeDataSet.setCircleColor(Color.GREEN)
             incomeDataSet.lineWidth = 2f
             incomeDataSet.circleRadius = 4f
             incomeDataSet.valueTextSize = 10f
+            lineData.addDataSet(incomeDataSet)
         }
 
         if (expenseEntries.isNotEmpty() && (currentChartType == "expense" || currentChartType == "both")) {
-            expenseDataSet = LineDataSet(expenseEntries, "支出")
+            val expenseDataSet = LineDataSet(expenseEntries, "支出")
             expenseDataSet.color = Color.RED
             expenseDataSet.setCircleColor(Color.RED)
             expenseDataSet.lineWidth = 2f
             expenseDataSet.circleRadius = 4f
             expenseDataSet.valueTextSize = 10f
+            lineData.addDataSet(expenseDataSet)
         }
-
-        val lineData = LineData()
-        incomeDataSet?.let { lineData.addDataSet(it) }
-        expenseDataSet?.let { lineData.addDataSet(it) }
 
         lineChart.data = lineData
 
@@ -273,8 +328,8 @@ class ChartActivity : AppCompatActivity() {
             }
         }
         lineChart.xAxis.labelCount = minOf(dates.size, 7)
+        lineChart.xAxis.granularity = 1f
 
-        lineChart.animateX(1000)
         lineChart.invalidate()
     }
 }
