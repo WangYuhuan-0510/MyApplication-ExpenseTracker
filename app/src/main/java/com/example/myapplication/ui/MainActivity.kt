@@ -413,7 +413,14 @@ class MainActivity : AppCompatActivity() {
                 marginEnd = dpToPx(8)
             }
             setOnClickListener {
-                Toast.makeText(this@MainActivity, "图表功能开发中", Toast.LENGTH_SHORT).show()
+                try {
+                    // 启动你已创建的ChartActivity
+                    val intent = Intent(this@MainActivity, com.example.myapplication.ui.ChartActivity::class.java)
+                    startActivity(intent)
+                } catch (e: Exception) {
+                    e.printStackTrace()
+                    Toast.makeText(this@MainActivity, "图表功能启动失败: ${e.message}", Toast.LENGTH_SHORT).show()
+                }
             }
         }
 

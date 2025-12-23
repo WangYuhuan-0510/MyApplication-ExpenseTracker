@@ -38,7 +38,8 @@
 
         <!-- 其他Activity -->
         <activity
-            android:name=".ChartActivity"
+            android:name=".ui.ChartActivity"
+            android:theme="@style/Theme.AppCompat.Light.NoActionBar"
             android:exported="false" />
 
         <activity
