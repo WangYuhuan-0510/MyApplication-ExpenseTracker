@@ -569,23 +569,48 @@ class OCRActivity : AppCompatActivity() {
     }
 
     private fun extractAmount(text: String): String {
-        // 使用正则表达式匹配金额
-        val amountRegex = """[¥￥\$]?\s*(\d+(?:\.\d{1,2})?)""".toRegex()
+        // 方法1：直接查找"总计:"后面的数字
+        val totalRegex = """总计[:：]\s*(\d+(?:\.\d{1,2})?)""".toRegex()
+        val totalMatch = totalRegex.find(text)
+        if (totalMatch != null) {
+            return totalMatch.groupValues[1]
+        }
+
+        // 方法2：查找"应收:"后面的数字（备用）
+        val receivableRegex = """应收[:：]\s*(\d+(?:\.\d{1,2})?)""".toRegex()
+        val receivableMatch = receivableRegex.find(text)
+        if (receivableMatch != null) {
+            return receivableMatch.groupValues[1]
+        }
+
+        // 方法3：查找"实收:"后面的数字（备用）
+        val receivedRegex = """实收[:：]\s*(\d+(?:\.\d{1,2})?)""".toRegex()
+        val receivedMatch = receivedRegex.find(text)
+        if (receivedMatch != null) {
+            return receivedMatch.groupValues[1]
+        }
+
+        // 方法4：查找所有数字，取最大值（备用方案）
+        val amountRegex = """(\d+(?:\.\d{1,2})?)""".toRegex()
         val amounts = mutableListOf<Double>()
 
-        // 查找所有金额
         for (match in amountRegex.findAll(text)) {
             try {
-                val amount = match.groupValues[1].toDouble()
+                val amount = match.value.toDouble()
                 amounts.add(amount)
             } catch (e: Exception) {
                 // 跳过转换错误
             }
         }
 
-        // 返回最大的金额（可能是总金额）
-        return if (amounts.isNotEmpty()) {
-            amounts.max().toString()
+        // 过滤掉可能是日期、编号等的数字（如2025, 0607等）
+        val filteredAmounts = amounts.filter {
+            it < 10000 && it > 0.01 // 假设金额不会超过10000且大于0.01
+        }
+
+        return if (filteredAmounts.isNotEmpty()) {
+            // 通常总金额是最大的
+            filteredAmounts.max().toString()
         } else {
             ""
         }

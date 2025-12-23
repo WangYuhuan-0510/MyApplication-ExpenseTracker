@@ -16,6 +16,16 @@
         android:textStyle="bold"
         android:layout_marginBottom="24dp"/>
 
+    <TextView
+        android:id="@+id/rateStatusText"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:text="点击转换获取实时汇率"
+        android:textSize="14sp"
+        android:gravity="center"
+        android:textColor="#2196F3"
+        android:layout_marginBottom="8dp" />
+
     <!-- 金额输入 -->
     <TextView
         android:layout_width="wrap_content"
@@ -67,6 +77,15 @@
         android:layout_height="wrap_content"
         android:text="转换"
         android:layout_marginBottom="32dp"/>
+
+    <ProgressBar
+        android:id="@+id/progressBar"
+        style="?android:attr/progressBarStyle"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_gravity="center"
+        android:visibility="gone"
+        android:layout_marginBottom="16dp" />
 
     <!-- 结果显示 -->
     <TextView
