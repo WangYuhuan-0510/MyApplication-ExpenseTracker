@@ -106,6 +106,15 @@
                             android:text="收入: ¥0.00"
                             android:layout_marginBottom="8dp"/>
 
+                        <Button
+                            android:id="@+id/btn_chart_analysis"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:text="图表分析"
+                            android:layout_margin="8dp"
+                            android:drawableStart="@android:drawable/ic_menu_gallery"
+                            android:drawablePadding="8dp"/>
+
                         <TextView
                             android:id="@+id/textViewExpense"
                             android:layout_width="wrap_content"

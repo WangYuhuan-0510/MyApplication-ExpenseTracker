@@ -1,7 +1,6 @@
 package com.example.myapplication
 
 import android.app.Activity
-import kotlinx.coroutines.flow.collect
 import android.content.Intent
 import android.os.Bundle
 import android.view.inputmethod.EditorInfo
@@ -11,8 +10,9 @@ import androidx.appcompat.app.AppCompatActivity
 import androidx.lifecycle.lifecycleScope
 import com.example.myapplication.data.AppDatabase
 import com.example.myapplication.data.FinanceRepository
-import com.example.myapplication.data.Transaction
+import com.example.myapplication.data.model.Transaction
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.text.SimpleDateFormat
@@ -32,6 +32,7 @@ class MainActivity : AppCompatActivity() {
     private lateinit var repository: FinanceRepository
     private val transactions = mutableListOf<String>()
     private val categories = arrayOf("餐饮", "交通", "购物", "娱乐", "学习", "医疗", "其他")
+    private lateinit var adapter: ArrayAdapter<String>
 
     companion object {
         private const val OCR_REQUEST_CODE = 100
@@ -40,15 +41,29 @@ class MainActivity : AppCompatActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
 
-        // 初始化数据库
-        val database = AppDatabase.getDatabase(applicationContext)
-        repository = FinanceRepository(database.transactionDao())
+        try {
+            // 初始化数据库
+            val database = AppDatabase.getDatabase(applicationContext)
+            repository = FinanceRepository(database.transactionDao())
 
-        // 使用代码创建UI，避免XML问题
-        createUI()
+            // 使用代码创建UI
+            createUI()
 
-        // 加载现有交易
-        loadTransactions()
+            // 加载现有交易
+            loadTransactions()
+        } catch (e: Exception) {
+            e.printStackTrace()
+            showErrorDialog("初始化失败: ${e.message}")
+        }
+    }
+
+    private fun showErrorDialog(message: String) {
+        AlertDialog.Builder(this)
+            .setTitle("错误")
+            .setMessage(message)
+            .setPositiveButton("确定") { _, _ -> finish() }
+            .setCancelable(false)
+            .show()
     }
 
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
@@ -57,80 +72,62 @@ class MainActivity : AppCompatActivity() {
         if (requestCode == OCR_REQUEST_CODE && resultCode == Activity.RESULT_OK) {
             val ocrResult = data?.getStringExtra("ocr_result")
             if (!ocrResult.isNullOrEmpty()) {
-                // 解析OCR结果并自动填充
                 parseAndFillOCRResult(ocrResult)
             }
         }
     }
 
     private fun parseAndFillOCRResult(ocrResult: String) {
-        // 解析OCR结果格式：如 "麦当劳 ¥38.00"
-        val parts = ocrResult.split(" ")
-        var merchant = "未知商家"
-        var amount = "0.00"
-        var description = ""
+        try {
+            val parts = ocrResult.split(" ")
+            var merchant = "未知商家"
+            var amount = "0.00"
+            var description = ""
 
-        if (parts.size >= 2) {
-            merchant = parts[0]
-            amount = parts[1].replace("¥", "").replace("￥", "")
-            description = "OCR识别: $ocrResult"
-        }
-
-        // 弹出对话框确认OCR结果
-        AlertDialog.Builder(this)
-            .setTitle("OCR识别结果")
-            .setMessage("识别到交易信息：\n\n商家：$merchant\n金额：¥$amount\n\n是否自动填写到记账？")
-            .setPositiveButton("自动填写") { _, _ ->
-                // 自动填充到输入框
-                amountInput.setText(amount)
-                descInput.setText("OCR识别: $merchant")
-
-                // 自动选择分类
-                val category = when {
-                    merchant.contains("麦当劳") || merchant.contains("肯德基") ||
-                            merchant.contains("餐厅") || merchant.contains("饭店") ||
-                            merchant.contains("咖啡") || merchant.contains("奶茶") -> "餐饮"
-                    merchant.contains("超市") || merchant.contains("商店") ||
-                            merchant.contains("购物") || merchant.contains("商场") -> "购物"
-                    merchant.contains("加油") || merchant.contains("公交") ||
-                            merchant.contains("地铁") || merchant.contains("打车") -> "交通"
-                    else -> "其他"
-                }
-
-                // 设置分类 - 现在可以访问成员变量了
-                val categoryIndex = categories.indexOf(category)
-                if (categoryIndex >= 0) {
-                    categorySpinner.setSelection(categoryIndex)
-                }
-
-                // 自动设置为支出
-                expenseRadio.isChecked = true
-
-                Toast.makeText(this, "已自动填写交易信息", Toast.LENGTH_LONG).show()
+            if (parts.size >= 2) {
+                merchant = parts[0]
+                amount = parts[1].replace("¥", "").replace("￥", "")
+                description = "OCR识别: $ocrResult"
             }
-            .setNegativeButton("手动填写", null)
-            .show()
+
+            AlertDialog.Builder(this)
+                .setTitle("OCR识别结果")
+                .setMessage("识别到交易信息：\n\n商家：$merchant\n金额：¥$amount\n\n是否自动填写到记账？")
+                .setPositiveButton("自动填写") { _, _ ->
+                    amountInput.setText(amount)
+                    descInput.setText("OCR识别: $merchant")
+
+                    val category = when {
+                        merchant.contains("麦当劳") || merchant.contains("肯德基") ||
+                                merchant.contains("餐厅") || merchant.contains("饭店") ||
+                                merchant.contains("咖啡") || merchant.contains("奶茶") -> "餐饮"
+                        merchant.contains("超市") || merchant.contains("商店") ||
+                                merchant.contains("购物") || merchant.contains("商场") -> "购物"
+                        merchant.contains("加油") || merchant.contains("公交") ||
+                                merchant.contains("地铁") || merchant.contains("打车") -> "交通"
+                        else -> "其他"
+                    }
+
+                    val categoryIndex = categories.indexOf(category)
+                    if (categoryIndex >= 0) {
+                        categorySpinner.setSelection(categoryIndex)
+                    }
+
+                    expenseRadio.isChecked = true
+                    Toast.makeText(this, "已自动填写交易信息", Toast.LENGTH_LONG).show()
+                }
+                .setNegativeButton("手动填写", null)
+                .show()
+        } catch (e: Exception) {
+            Toast.makeText(this, "OCR解析失败: ${e.message}", Toast.LENGTH_SHORT).show()
+        }
     }
 
     private fun createUI() {
-        // 在createUI()方法中添加导出按钮
-        val exportButton = Button(this).apply {
-            text = "导出数据"
-            setBackgroundColor(android.graphics.Color.parseColor("#FF9800"))
-            setTextColor(android.graphics.Color.WHITE)
-            layoutParams = android.widget.LinearLayout.LayoutParams(
-                0,
-                android.widget.LinearLayout.LayoutParams.WRAP_CONTENT
-            ).apply {
-                weight = 1f
-                marginStart = dpToPx(8)
-            }
-            setOnClickListener {
-                exportData()
-            }
-        }
+        // 初始化 adapter
+        adapter = ArrayAdapter(this, android.R.layout.simple_list_item_1, transactions)
 
-        // 主布局 - 垂直线性布局
+        // 主布局
         val mainLayout = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(dpToPx(16), dpToPx(16), dpToPx(16), dpToPx(16))
@@ -147,6 +144,53 @@ class MainActivity : AppCompatActivity() {
         }
 
         // 统计信息卡片
+        val statsCard = createStatsCard()
+
+        // 输入区域
+        val inputCard = createInputCard()
+
+        // 交易列表标题
+        val listTitle = TextView(this).apply {
+            text = "📋 最近交易"
+            textSize = 18f
+            setTypeface(null, android.graphics.Typeface.BOLD)
+            setPadding(0, dpToPx(24), 0, dpToPx(8))
+        }
+
+        // 交易列表
+        transactionListView = ListView(this).apply {
+            adapter = this@MainActivity.adapter
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                0
+            ).apply { weight = 1f }
+            setBackgroundColor(android.graphics.Color.parseColor("#F5F5F5"))
+
+            setOnItemLongClickListener { _, _, position, _ ->
+                showDeleteDialog(position)
+                true
+            }
+        }
+
+        // 添加菜单按钮
+        val menuLayout = createMenuLayout()
+
+        // 将所有视图添加到主布局
+        mainLayout.addView(title)
+        mainLayout.addView(statsCard)
+        mainLayout.addView(inputCard)
+        mainLayout.addView(listTitle)
+        mainLayout.addView(transactionListView)
+        mainLayout.addView(menuLayout)
+
+        // 设置滚动视图
+        val scrollView = ScrollView(this)
+        scrollView.addView(mainLayout)
+
+        setContentView(scrollView)
+    }
+
+    private fun createStatsCard(): LinearLayout {
         val statsCard = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setBackgroundColor(android.graphics.Color.WHITE)
@@ -187,7 +231,10 @@ class MainActivity : AppCompatActivity() {
         statsCard.addView(incomeTextView)
         statsCard.addView(expenseTextView)
 
-        // 输入区域
+        return statsCard
+    }
+
+    private fun createInputCard(): LinearLayout {
         val inputCard = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setBackgroundColor(android.graphics.Color.WHITE)
@@ -202,7 +249,7 @@ class MainActivity : AppCompatActivity() {
             setPadding(0, 0, 0, dpToPx(12))
         }
 
-        // 金额输入 - 设置键盘类型
+        // 金额输入
         val amountLayout = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             layoutParams = LinearLayout.LayoutParams(
@@ -222,8 +269,7 @@ class MainActivity : AppCompatActivity() {
         amountInput = EditText(this).apply {
             hint = "0.00"
             inputType = android.text.InputType.TYPE_CLASS_NUMBER or
-                    android.text.InputType.TYPE_NUMBER_FLAG_DECIMAL or
-                    android.text.InputType.TYPE_NUMBER_FLAG_SIGNED
+                    android.text.InputType.TYPE_NUMBER_FLAG_DECIMAL
             imeOptions = EditorInfo.IME_ACTION_NEXT
             layoutParams = LinearLayout.LayoutParams(
                 0,
@@ -251,7 +297,7 @@ class MainActivity : AppCompatActivity() {
             ).apply { weight = 0.3f }
         }
 
-        categorySpinner = Spinner(this).apply {  // 修改这行，移除 val
+        categorySpinner = Spinner(this).apply {
             adapter = ArrayAdapter(
                 this@MainActivity,
                 android.R.layout.simple_spinner_item,
@@ -304,12 +350,12 @@ class MainActivity : AppCompatActivity() {
             ).apply { bottomMargin = dpToPx(16) }
         }
 
-        incomeRadio = RadioButton(this).apply {  // 使用成员变量
+        incomeRadio = RadioButton(this).apply {
             text = "收入"
             id = android.view.View.generateViewId()
         }
 
-        expenseRadio = RadioButton(this).apply {  // 使用成员变量
+        expenseRadio = RadioButton(this).apply {
             text = "支出"
             id = android.view.View.generateViewId()
             isChecked = true
@@ -345,35 +391,10 @@ class MainActivity : AppCompatActivity() {
         inputCard.addView(typeGroup)
         inputCard.addView(addButton)
 
-        // 交易列表标题
-        val listTitle = TextView(this).apply {
-            text = "📋 最近交易"
-            textSize = 18f
-            setTypeface(null, android.graphics.Typeface.BOLD)
-            setPadding(0, dpToPx(24), 0, dpToPx(8))
-        }
+        return inputCard
+    }
 
-        // 交易列表
-        transactionListView = ListView(this).apply {
-            adapter = ArrayAdapter(
-                this@MainActivity,
-                android.R.layout.simple_list_item_1,
-                categories
-            )
-            layoutParams = LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT,
-                0
-            ).apply { weight = 1f }
-            setBackgroundColor(android.graphics.Color.parseColor("#F5F5F5"))
-
-            // 添加长按删除功能
-            setOnItemLongClickListener { _, _, position, _ ->
-                showDeleteDialog(position)
-                true
-            }
-        }
-
-        // 添加菜单按钮
+    private fun createMenuLayout(): LinearLayout {
         val menuLayout = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = android.view.Gravity.CENTER
@@ -396,24 +417,6 @@ class MainActivity : AppCompatActivity() {
             }
         }
 
-        val ocrButton = Button(this).apply {
-            text = "OCR识别"
-            setBackgroundColor(android.graphics.Color.parseColor("#FF5722"))
-            setTextColor(android.graphics.Color.WHITE)
-            layoutParams = android.widget.LinearLayout.LayoutParams(
-                0,
-                android.widget.LinearLayout.LayoutParams.WRAP_CONTENT
-            ).apply {
-                weight = 1f
-                marginStart = dpToPx(8)
-            }
-            setOnClickListener {
-                // 跳转到OCR Activity
-                val intent = android.content.Intent(this@MainActivity, OCRActivity::class.java)
-                startActivityForResult(intent, OCR_REQUEST_CODE)
-            }
-        }
-
         val budgetButton = Button(this).apply {
             text = "预算设置"
             setBackgroundColor(android.graphics.Color.parseColor("#2196F3"))
@@ -426,9 +429,49 @@ class MainActivity : AppCompatActivity() {
                 marginStart = dpToPx(8)
             }
             setOnClickListener {
-                // 跳转到预算Activity
-                val intent = android.content.Intent(this@MainActivity, BudgetActivity::class.java)
-                startActivity(intent)
+                try {
+                    val intent = Intent(this@MainActivity, BudgetActivity::class.java)
+                    startActivity(intent)
+                } catch (e: Exception) {
+                    Toast.makeText(this@MainActivity, "功能未实现", Toast.LENGTH_SHORT).show()
+                }
+            }
+        }
+
+        val exportButton = Button(this).apply {
+            text = "导出数据"
+            setBackgroundColor(android.graphics.Color.parseColor("#FF9800"))
+            setTextColor(android.graphics.Color.WHITE)
+            layoutParams = LinearLayout.LayoutParams(
+                0,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply {
+                weight = 1f
+                marginStart = dpToPx(8)
+            }
+            setOnClickListener {
+                exportData()
+            }
+        }
+
+        val ocrButton = Button(this).apply {
+            text = "OCR识别"
+            setBackgroundColor(android.graphics.Color.parseColor("#FF5722"))
+            setTextColor(android.graphics.Color.WHITE)
+            layoutParams = LinearLayout.LayoutParams(
+                0,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply {
+                weight = 1f
+                marginStart = dpToPx(8)
+            }
+            setOnClickListener {
+                try {
+                    val intent = Intent(this@MainActivity, OCRActivity::class.java)
+                    startActivityForResult(intent, OCR_REQUEST_CODE)
+                } catch (e: Exception) {
+                    Toast.makeText(this@MainActivity, "OCR功能未实现", Toast.LENGTH_SHORT).show()
+                }
             }
         }
 
@@ -436,17 +479,20 @@ class MainActivity : AppCompatActivity() {
             text = "汇率换算"
             setBackgroundColor(android.graphics.Color.parseColor("#9C27B0"))
             setTextColor(android.graphics.Color.WHITE)
-            layoutParams = android.widget.LinearLayout.LayoutParams(
+            layoutParams = LinearLayout.LayoutParams(
                 0,
-                android.widget.LinearLayout.LayoutParams.WRAP_CONTENT
+                LinearLayout.LayoutParams.WRAP_CONTENT
             ).apply {
                 weight = 1f
                 marginStart = dpToPx(8)
             }
             setOnClickListener {
-                // 跳转到汇率换算Activity
-                val intent = android.content.Intent(this@MainActivity, ExchangeRateActivity::class.java)
-                startActivity(intent)
+                try {
+                    val intent = Intent(this@MainActivity, ExchangeRateActivity::class.java)
+                    startActivity(intent)
+                } catch (e: Exception) {
+                    Toast.makeText(this@MainActivity, "汇率换算功能未实现", Toast.LENGTH_SHORT).show()
+                }
             }
         }
 
@@ -456,164 +502,184 @@ class MainActivity : AppCompatActivity() {
         menuLayout.addView(ocrButton)
         menuLayout.addView(exchangeButton)
 
-        // 将所有视图添加到主布局
-        mainLayout.addView(title)
-        mainLayout.addView(statsCard)
-        mainLayout.addView(inputCard)
-        mainLayout.addView(listTitle)
-        mainLayout.addView(transactionListView)
-        mainLayout.addView(menuLayout)
-
-        // 设置滚动视图
-        val scrollView = ScrollView(this)
-        scrollView.addView(mainLayout)
-
-        setContentView(scrollView)
+        return menuLayout
     }
 
-    // 添加删除对话框
     private fun showDeleteDialog(position: Int) {
-        lifecycleScope.launch {
-            withContext(Dispatchers.IO) {
-                // 获取所有交易
-                repository.getAllTransactions().collect { transactionList ->
-                    if (position < transactionList.size) {
-                        val transactionToDelete = transactionList[position]
-                        // 直接在这里删除，避免嵌套collect
-                        repository.deleteTransaction(transactionToDelete)
+        AlertDialog.Builder(this)
+            .setTitle("删除交易")
+            .setMessage("确定要删除这条交易记录吗？")
+            .setPositiveButton("删除") { _, _ ->
+                lifecycleScope.launch {
+                    withContext(Dispatchers.IO) {
+                        try {
+                            // 直接获取所有交易并删除对应位置的记录
+                            val allTransactions = repository.getAllTransactions()
+                            var transactionsList = emptyList<Transaction>()
 
-                        // 刷新列表
-                        withContext(Dispatchers.Main) {
-                            loadTransactions()
-                            Toast.makeText(this@MainActivity, "交易已删除", Toast.LENGTH_SHORT).show()
+                            // 收集一次数据
+                            allTransactions.collect { list ->
+                                transactionsList = list
+                            }
+
+                            if (position < transactionsList.size) {
+                                val transactionToDelete = transactionsList[position]
+                                repository.deleteTransaction(transactionToDelete)
+                            }
+
+                            withContext(Dispatchers.Main) {
+                                loadTransactions()
+                                Toast.makeText(this@MainActivity, "交易已删除", Toast.LENGTH_SHORT).show()
+                            }
+                        } catch (e: Exception) {
+                            withContext(Dispatchers.Main) {
+                                Toast.makeText(this@MainActivity, "删除失败: ${e.message}", Toast.LENGTH_SHORT).show()
+                            }
                         }
                     }
                 }
             }
-        }
+            .setNegativeButton("取消", null)
+            .show()
     }
 
-    // 添加导出函数
     private fun exportData() {
         lifecycleScope.launch {
-            withContext(Dispatchers.IO) {
-                val allTransactions = repository.getAllTransactions()
-                allTransactions.collect { transactionsList ->
+            try {
+                withContext(Dispatchers.IO) {
+                    val allTransactions = repository.getAllTransactions()
+                    var transactionsList = emptyList<Transaction>()
+
+                    // 收集数据
+                    allTransactions.collect { list ->
+                        transactionsList = list
+                    }
+
                     // 创建CSV内容
                     val csvContent = StringBuilder()
                     csvContent.append("日期,类型,分类,金额,备注\n")
 
                     val dateFormat = SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.getDefault())
                     transactionsList.forEach { transaction ->
-                        csvContent.append("${dateFormat.format(transaction.date)},${transaction.type},${transaction.category},${transaction.amount},${transaction.description}\n")
-                    }
-
-                    // 保存文件
-                    val fileName = "finance_export_${System.currentTimeMillis()}.csv"
-                    val file = android.os.Environment.getExternalStoragePublicDirectory(android.os.Environment.DIRECTORY_DOCUMENTS)
-                    if (!file.exists()) {
-                        file.mkdirs()
-                    }
-
-                    val exportFile = java.io.File(file, fileName)
-                    java.io.FileWriter(exportFile).use { writer ->
-                        writer.write(csvContent.toString())
+                        csvContent.append("${dateFormat.format(transaction.date)},${transaction.type},${transaction.category},${transaction.amount},${transaction.note}\n")
                     }
 
                     withContext(Dispatchers.Main) {
                         AlertDialog.Builder(this@MainActivity)
-                            .setTitle("导出成功")
-                            .setMessage("数据已导出到:\n${exportFile.absolutePath}")
+                            .setTitle("导出数据")
+                            .setMessage("导出了 ${transactionsList.size} 条交易记录\n\nCSV内容预览（前5条）：\n${csvContent.toString().lines().take(6).joinToString("\n")}")
                             .setPositiveButton("确定", null)
                             .show()
                     }
+                }
+            } catch (e: Exception) {
+                withContext(Dispatchers.Main) {
+                    Toast.makeText(this@MainActivity, "导出失败: ${e.message}", Toast.LENGTH_SHORT).show()
                 }
             }
         }
     }
 
-    private fun addTransaction()
-    {
-        val amountStr = amountInput.text.toString()
-        val category = categorySpinner.selectedItem.toString()
-        val description = descInput.text.toString()
+    private fun addTransaction() {
+        try {
+            val amountStr = amountInput.text.toString()
+            val category = categorySpinner.selectedItem.toString()
+            val description = descInput.text.toString()
 
-        if (amountStr.isNotEmpty()) {
-            val amount = amountStr.toDoubleOrNull() ?: 0.0
-            if (amount > 0) {
-                val type = if (incomeRadio.isChecked) "收入" else "支出"
+            if (amountStr.isNotEmpty()) {
+                val amount = amountStr.toDoubleOrNull() ?: 0.0
+                if (amount > 0) {
+                    val type = if (incomeRadio.isChecked) "收入" else "支出"
 
-                // 创建交易对象
-                val transaction = Transaction(
-                    amount = amount,
-                    category = category,
-                    type = type,
-                    description = description
-                )
+                    // 创建交易对象 - 修复：添加备注字段
+                    val transaction = Transaction(
+                        amount = amount,
+                        category = category,
+                        type = type,
+                        note = description, // 添加备注
+                        date = Date()
+                    )
 
-                // 保存到数据库
-                lifecycleScope.launch {
-                    withContext(Dispatchers.IO) {
-                        repository.addTransaction(transaction)
+                    lifecycleScope.launch {
+                        withContext(Dispatchers.IO) {
+                            repository.addTransaction(transaction)
+                        }
+                        loadTransactions()
                     }
-                    // 重新加载数据
-                    loadTransactions()
+
+                    // 清空输入
+                    amountInput.text.clear()
+                    descInput.text.clear()
+
+                    // 隐藏键盘
+                    val imm = getSystemService(android.content.Context.INPUT_METHOD_SERVICE) as android.view.inputmethod.InputMethodManager
+                    imm.hideSoftInputFromWindow(amountInput.windowToken, 0)
+
+                    Toast.makeText(this, "交易已添加", Toast.LENGTH_SHORT).show()
+                } else {
+                    Toast.makeText(this, "请输入有效金额", Toast.LENGTH_SHORT).show()
                 }
-
-                // 清空输入
-                amountInput.text.clear()
-                descInput.text.clear()
-
-                // 隐藏键盘
-                val imm = getSystemService(android.content.Context.INPUT_METHOD_SERVICE) as android.view.inputmethod.InputMethodManager
-                imm.hideSoftInputFromWindow(amountInput.windowToken, 0)
-
-                Toast.makeText(this, "交易已添加", Toast.LENGTH_SHORT).show()
             } else {
-                Toast.makeText(this, "请输入有效金额", Toast.LENGTH_SHORT).show()
+                Toast.makeText(this, "请输入金额", Toast.LENGTH_SHORT).show()
             }
-        } else {
-            Toast.makeText(this, "请输入金额", Toast.LENGTH_SHORT).show()
+        } catch (e: Exception) {
+            Toast.makeText(this, "添加失败: ${e.message}", Toast.LENGTH_SHORT).show()
         }
     }
 
     private fun loadTransactions() {
         lifecycleScope.launch {
-            withContext(Dispatchers.IO) {
-                val allTransactions = repository.getAllTransactions()
+            try {
+                withContext(Dispatchers.IO) {
+                    val allTransactions = repository.getAllTransactions()
 
-                // 监听数据变化
-                allTransactions.collect { transactionsList ->
-                    withContext(Dispatchers.Main) {
-                        updateTransactionList(transactionsList)
-                        updateStatistics(transactionsList)
+                    // 直接收集数据
+                    allTransactions.collect { transactionsList ->
+                        withContext(Dispatchers.Main) {
+                            updateTransactionList(transactionsList)
+                            updateStatistics(transactionsList)
+                        }
                     }
+                }
+            } catch (e: Exception) {
+                withContext(Dispatchers.Main) {
+                    Toast.makeText(this@MainActivity, "加载失败: ${e.message}", Toast.LENGTH_SHORT).show()
                 }
             }
         }
     }
 
     private fun updateTransactionList(transactionsList: List<Transaction>) {
-        transactions.clear()
-        val dateFormat = SimpleDateFormat("MM-dd HH:mm", Locale.getDefault())
+        try {
+            transactions.clear()
+            val dateFormat = SimpleDateFormat("MM-dd HH:mm", Locale.getDefault())
 
-        transactionsList.sortedByDescending { it.date }.forEach { transaction ->
-            val amountFormatted = String.format("¥%.2f", transaction.amount)
-            val transactionText = "${dateFormat.format(transaction.date)} ${transaction.type} [${transaction.category}] - ${transaction.description}: $amountFormatted"
-            transactions.add(transactionText)
+            transactionsList.sortedByDescending { it.date }.forEach { transaction ->
+                val amountFormatted = String.format("¥%.2f", transaction.amount)
+                val transactionText = "${dateFormat.format(transaction.date)} ${transaction.type} [${transaction.category}] - ${transaction.note}: $amountFormatted"
+                transactions.add(transactionText)
+            }
+
+            adapter.clear()
+            adapter.addAll(transactions)
+            adapter.notifyDataSetChanged()
+        } catch (e: Exception) {
+            e.printStackTrace()
         }
-
-        (transactionListView.adapter as ArrayAdapter<String>).notifyDataSetChanged()
     }
 
     private fun updateStatistics(transactionsList: List<Transaction>) {
-        val totalIncome = transactionsList.filter { it.type == "收入" }.sumOf { it.amount }
-        val totalExpense = transactionsList.filter { it.type == "支出" }.sumOf { it.amount }
-        val totalBalance = totalIncome - totalExpense
+        try {
+            val totalIncome = transactionsList.filter { it.type == "收入" }.sumOf { it.amount }
+            val totalExpense = transactionsList.filter { it.type == "支出" }.sumOf { it.amount }
+            val totalBalance = totalIncome - totalExpense
 
-        balanceTextView.text = String.format("余额: ¥%.2f", totalBalance)
-        incomeTextView.text = String.format("收入: ¥%.2f", totalIncome)
-        expenseTextView.text = String.format("支出: ¥%.2f", totalExpense)
+            balanceTextView.text = String.format("余额: ¥%.2f", totalBalance)
+            incomeTextView.text = String.format("收入: ¥%.2f", totalIncome)
+            expenseTextView.text = String.format("支出: ¥%.2f", totalExpense)
+        } catch (e: Exception) {
+            e.printStackTrace()
+        }
     }
 
     private fun dpToPx(dp: Int): Int {

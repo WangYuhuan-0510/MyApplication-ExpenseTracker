@@ -1,5 +1,6 @@
 package com.example.myapplication.data
 
+import com.example.myapplication.data.model.Transaction
 import kotlinx.coroutines.flow.Flow
 import java.util.*
 

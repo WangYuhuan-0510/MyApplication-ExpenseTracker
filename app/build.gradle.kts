@@ -53,9 +53,14 @@ dependencies {
     implementation ("com.github.bumptech.glide:glide:4.13.0")
     implementation ("com.github.yalantis:ucrop:2.2.6")
     // Room数据库
-    implementation("androidx.room:room-runtime:2.6.1")
-    implementation("androidx.room:room-ktx:2.6.1")
-    kapt("androidx.room:room-compiler:2.6.1")
+    implementation("androidx.room:room-runtime:2.5.2")
+    implementation("androidx.room:room-ktx:2.5.2")
+    kapt("androidx.room:room-compiler:2.5.2")
+
+    // ViewModel 和 LiveData
+    implementation ("androidx.lifecycle:lifecycle-viewmodel-ktx:2.6.2")
+    implementation ("androidx.lifecycle:lifecycle-livedata-ktx:2.6.2")
+    implementation ("androidx.lifecycle:lifecycle-runtime-ktx:2.6.2")
     // 权限管理
     implementation ("com.guolindev.permissionx:permissionx:1.7.1")
 

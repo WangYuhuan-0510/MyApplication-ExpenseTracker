@@ -1,3 +1,4 @@
+// AppDatabase.kt
 package com.example.myapplication.data
 
 import android.content.Context
@@ -5,15 +6,15 @@ import androidx.room.Database
 import androidx.room.Room
 import androidx.room.RoomDatabase
 import androidx.room.TypeConverters
+import com.example.myapplication.data.model.Transaction
 
 @Database(
     entities = [Transaction::class],
-    version = 1,
+    version = 2,
     exportSchema = false
 )
 @TypeConverters(DateConverter::class)
 abstract class AppDatabase : RoomDatabase() {
-
     abstract fun transactionDao(): TransactionDao
 
     companion object {
