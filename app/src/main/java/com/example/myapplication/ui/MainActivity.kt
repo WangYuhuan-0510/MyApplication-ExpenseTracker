@@ -2,7 +2,11 @@ package com.example.myapplication.ui
 
 import android.app.Activity
 import android.content.Intent
+import android.content.pm.PackageManager
+import android.os.Build
 import android.os.Bundle
+import android.os.Environment
+import android.util.Log
 import android.view.inputmethod.EditorInfo
 import android.widget.*
 import com.example.myapplication.utils.BudgetManager
@@ -13,9 +17,11 @@ import com.example.myapplication.data.AppDatabase
 import com.example.myapplication.data.FinanceRepository
 import com.example.myapplication.data.model.Transaction
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.flow.collect
+import kotlinx.coroutines.flow.firstOrNull
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import java.io.File
+import java.io.FileOutputStream
 import java.text.SimpleDateFormat
 import java.util.*
 
@@ -37,6 +43,7 @@ class MainActivity : AppCompatActivity() {
 
     companion object {
         private const val OCR_REQUEST_CODE = 100
+        private const val EXPORT_PERMISSION_REQUEST = 101
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -78,17 +85,33 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    override fun onRequestPermissionsResult(
+        requestCode: Int,
+        permissions: Array<out String>,
+        grantResults: IntArray
+    ) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+
+        when (requestCode) {
+            EXPORT_PERMISSION_REQUEST -> {
+                if (grantResults.isNotEmpty() && grantResults[0] == PackageManager.PERMISSION_GRANTED) {
+                    exportData()
+                } else {
+                    Toast.makeText(this, "需要存储权限才能导出数据", Toast.LENGTH_SHORT).show()
+                }
+            }
+        }
+    }
+
     private fun parseAndFillOCRResult(ocrResult: String) {
         try {
             val parts = ocrResult.split(" ")
             var merchant = "未知商家"
             var amount = "0.00"
-            var description = ""
 
             if (parts.size >= 2) {
                 merchant = parts[0]
                 amount = parts[1].replace("¥", "").replace("￥", "")
-                description = "OCR识别: $ocrResult"
             }
 
             AlertDialog.Builder(this)
@@ -459,6 +482,9 @@ class MainActivity : AppCompatActivity() {
                 marginStart = dpToPx(8)
             }
             setOnClickListener {
+                // 添加一个简单的测试，确保按钮正常工作
+                Toast.makeText(this@MainActivity, "正在准备导出...", Toast.LENGTH_SHORT).show()
+                Log.d("MainActivity", "导出按钮被点击")
                 exportData()
             }
         }
@@ -488,7 +514,6 @@ class MainActivity : AppCompatActivity() {
                 }
             }
         }
-
 
         val exchangeButton = Button(this).apply {
             text = "汇率换算"
@@ -569,33 +594,106 @@ class MainActivity : AppCompatActivity() {
             try {
                 withContext(Dispatchers.IO) {
                     val allTransactions = repository.getAllTransactions()
-                    var transactionsList = emptyList<Transaction>()
 
-                    // 收集数据
-                    allTransactions.collect { list ->
-                        transactionsList = list
-                    }
+                    // 使用 firstOrNull() 获取数据
+                    val transactionsList = allTransactions.firstOrNull() ?: emptyList()
 
                     // 创建CSV内容
                     val csvContent = StringBuilder()
-                    csvContent.append("日期,类型,分类,金额,备注\n")
+                    csvContent.append("日期,类型,分类,金额(元),备注\n")
 
                     val dateFormat = SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.getDefault())
-                    transactionsList.forEach { transaction ->
-                        csvContent.append("${dateFormat.format(transaction.date)},${transaction.type},${transaction.category},${transaction.amount},${transaction.note}\n")
+                    for (transaction in transactionsList) {
+                        csvContent.append("${dateFormat.format(transaction.date)},${transaction.type},${transaction.category},${transaction.amount},${transaction.note ?: ""}\n")
                     }
 
                     withContext(Dispatchers.Main) {
-                        AlertDialog.Builder(this@MainActivity)
-                            .setTitle("导出数据")
-                            .setMessage("导出了 ${transactionsList.size} 条交易记录\n\nCSV内容预览（前5条）：\n${csvContent.toString().lines().take(6).joinToString("\n")}")
-                            .setPositiveButton("确定", null)
-                            .show()
+                        showExportDialog(transactionsList, csvContent.toString())
                     }
                 }
             } catch (e: Exception) {
                 withContext(Dispatchers.Main) {
                     Toast.makeText(this@MainActivity, "导出失败: ${e.message}", Toast.LENGTH_SHORT).show()
+                    Log.e("Export", "导出数据失败", e)
+                }
+            }
+        }
+    }
+
+    private fun showExportDialog(transactionsList: List<Transaction>, csvContent: String) {
+        AlertDialog.Builder(this)
+            .setTitle("导出数据")
+            .setMessage("准备导出 ${transactionsList.size} 条交易记录\n\n是否保存为CSV文件？")
+            .setPositiveButton("保存到文件") { _, _ ->
+                saveToFile(csvContent)
+            }
+            .setNegativeButton("仅查看") { _, _ ->
+                showCSVPreview(csvContent, transactionsList.size)
+            }
+            .setNeutralButton("取消", null)
+            .show()
+    }
+
+    private fun showCSVPreview(csvContent: String, totalSize: Int) {
+        // 限制预览行数，避免对话框过大
+        val lines = csvContent.lines()
+        val previewLines = if (lines.size > 11) lines.take(11) else lines
+        val previewSize = if (lines.size > 11) 10 else (lines.size - 1)
+
+        val previewText = if (lines.size > 11) {
+            previewLines.joinToString("\n") + "\n\n... (还有${lines.size - 11}条记录)"
+        } else {
+            previewLines.joinToString("\n")
+        }
+
+        val scrollView = ScrollView(this)
+        val textView = TextView(this).apply {
+            text = previewText
+            textSize = 12f
+            setPadding(dpToPx(16), dpToPx(16), dpToPx(16), dpToPx(16))
+            isScrollContainer = true
+        }
+
+        scrollView.addView(textView)
+
+        AlertDialog.Builder(this)
+            .setTitle("CSV预览 (前{$previewSize}条)")
+            .setView(scrollView)
+            .setPositiveButton("确定", null)
+            .show()
+    }
+
+    private fun saveToFile(csvContent: String) {
+        lifecycleScope.launch {
+            withContext(Dispatchers.IO) {
+                try {
+                    val dateFormat = SimpleDateFormat("yyyyMMdd_HHmmss", Locale.getDefault())
+                    val fileName = "finance_export_${dateFormat.format(Date())}.csv"
+
+                    // 保存到Download目录
+                    val downloadsDir = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS)
+                    val file = File(downloadsDir, fileName)
+
+                    FileOutputStream(file).use { fos ->
+                        fos.write(csvContent.toByteArray())
+                    }
+
+                    withContext(Dispatchers.Main) {
+                        Toast.makeText(
+                            this@MainActivity,
+                            "已保存到: ${file.absolutePath}",
+                            Toast.LENGTH_LONG
+                        ).show()
+                    }
+
+                } catch (e: Exception) {
+                    withContext(Dispatchers.Main) {
+                        Toast.makeText(
+                            this@MainActivity,
+                            "保存文件失败: ${e.message}",
+                            Toast.LENGTH_SHORT
+                        ).show()
+                    }
                 }
             }
         }
