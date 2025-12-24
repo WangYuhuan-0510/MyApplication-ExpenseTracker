@@ -1,10 +1,11 @@
-package com.example.myapplication
+package com.example.myapplication.ui
 
 import android.app.Activity
 import android.content.Intent
 import android.os.Bundle
 import android.view.inputmethod.EditorInfo
 import android.widget.*
+import com.example.myapplication.utils.BudgetManager
 import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
 import androidx.lifecycle.lifecycleScope
@@ -437,10 +438,11 @@ class MainActivity : AppCompatActivity() {
             }
             setOnClickListener {
                 try {
-                    val intent = Intent(this@MainActivity, BudgetActivity::class.java)
+                    // 直接使用完全限定名
+                    val intent = Intent(this@MainActivity, com.example.myapplication.BudgetActivity::class.java)
                     startActivity(intent)
                 } catch (e: Exception) {
-                    Toast.makeText(this@MainActivity, "功能未实现", Toast.LENGTH_SHORT).show()
+                    Toast.makeText(this@MainActivity, "启动预算设置失败", Toast.LENGTH_SHORT).show()
                 }
             }
         }
@@ -474,8 +476,13 @@ class MainActivity : AppCompatActivity() {
             }
             setOnClickListener {
                 try {
-                    val intent = Intent(this@MainActivity, OCRActivity::class.java)
-                    startActivityForResult(intent, OCR_REQUEST_CODE)
+                    val intent = Intent().apply {
+                        setClassName(
+                            this@MainActivity,
+                            "com.example.myapplication.OCRActivity"
+                        )
+                    }
+                    startActivity(intent)
                 } catch (e: Exception) {
                     Toast.makeText(this@MainActivity, "OCR功能未实现", Toast.LENGTH_SHORT).show()
                 }
@@ -495,7 +502,12 @@ class MainActivity : AppCompatActivity() {
             }
             setOnClickListener {
                 try {
-                    val intent = Intent(this@MainActivity, ExchangeRateActivity::class.java)
+                    val intent = Intent().apply {
+                        setClassName(
+                            this@MainActivity,
+                            "com.example.myapplication.ExchangeRateActivity"
+                        )
+                    }
                     startActivity(intent)
                 } catch (e: Exception) {
                     Toast.makeText(this@MainActivity, "汇率换算功能未实现", Toast.LENGTH_SHORT).show()
@@ -598,18 +610,29 @@ class MainActivity : AppCompatActivity() {
                 if (amount > 0) {
                     val type = if (incomeRadio.isChecked) "收入" else "支出"
 
-                    // 创建交易对象 - 修复：添加备注字段
                     val transaction = Transaction(
                         amount = amount,
                         category = category,
                         type = type,
-                        note = description, // 添加备注
+                        note = description,
                         date = Date()
                     )
 
                     lifecycleScope.launch {
                         withContext(Dispatchers.IO) {
                             repository.addTransaction(transaction)
+
+                            // 如果是支出，检查预算
+                            if (type == "支出") {
+                                // 立即检查是否超支
+                                BudgetManager.checkImmediateOverspending(
+                                    this@MainActivity,
+                                    amount,
+                                    category
+                                )
+                                // 发送预算提醒通知
+                                BudgetManager.checkAndNotify(this@MainActivity)
+                            }
                         }
                         loadTransactions()
                     }

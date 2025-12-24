@@ -111,9 +111,9 @@ class OCRRecognitionFragment : Fragment() {
         }
 
         // 演示模式按钮
-        binding.btnDemoMode.setOnClickListener {
-            loadDemoImage()
-        }
+//        binding.btnDemoMode.setOnClickListener {
+//            loadDemoImage()
+//        }
 
         // 示例1按钮
         binding.btnExample1.setOnClickListener {
