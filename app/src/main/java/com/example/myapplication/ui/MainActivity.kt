@@ -482,12 +482,13 @@ class MainActivity : AppCompatActivity() {
                             "com.example.myapplication.OCRActivity"
                         )
                     }
-                    startActivity(intent)
+                    startActivityForResult(intent, OCR_REQUEST_CODE)
                 } catch (e: Exception) {
                     Toast.makeText(this@MainActivity, "OCR功能未实现", Toast.LENGTH_SHORT).show()
                 }
             }
         }
+
 
         val exchangeButton = Button(this).apply {
             text = "汇率换算"
@@ -563,6 +564,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun exportData() {
+
         lifecycleScope.launch {
             try {
                 withContext(Dispatchers.IO) {
